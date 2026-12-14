@@ -24,6 +24,40 @@ export type Region = {
   is_active: boolean;
 };
 
+export type DistrictCatalog = {
+  code: string;
+  name: string;
+  boundary: GeoJSON.Polygon | GeoJSON.MultiPolygon;
+};
+
+export type RegionCatalog = {
+  code: string;
+  name: string;
+  districts: DistrictCatalog[];
+};
+
+export type UzbekistanAreaCatalog = {
+  source: string;
+  license: string;
+  source_url: string;
+  regions: RegionCatalog[];
+};
+
+export type SelectedZone = {
+  id: string;
+  code: string;
+  name: string;
+  region_id: string;
+  district_id: string | null;
+  boundary: GeoJSON.Geometry;
+  is_active: boolean;
+};
+
+export type SelectedAreaResult = {
+  zone: SelectedZone;
+  actual_consumption_rows: number;
+};
+
 export type DashboardZone = {
   zone_id: string;
   code: string;
@@ -200,16 +234,23 @@ export async function requestWeatherSync(token: string) {
   return decode<{ sync_run_id: string; status: string }>(response);
 }
 
-export async function uploadZones(token: string, file: File) {
-  const form = new FormData();
-  form.append("file", file);
-  const response = await fetch(`${API_BASE}/api/v1/zones/geojson`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    body: form,
-  });
-  return decode<{ imported_count: number; zone_ids: string[] }>(response);
+export async function getUzbekistanAreaCatalog(
+  token: string,
+): Promise<UzbekistanAreaCatalog> {
+  return apiGet<UzbekistanAreaCatalog>("/api/v1/regions/catalog", token);
 }
+
+export async function selectAdministrativeArea(
+  token: string,
+  regionCode: string,
+  districtCode: string,
+): Promise<SelectedAreaResult> {
+  return apiPost<SelectedAreaResult>("/api/v1/zones/select-area", token, {
+    region_code: regionCode,
+    district_code: districtCode,
+  });
+}
+
 
 export async function getLatestForecast(token: string): Promise<ForecastRun | null> {
   try {

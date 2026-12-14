@@ -6,15 +6,18 @@ from fastapi import APIRouter, HTTPException, UploadFile, status
 from geoalchemy2.shape import from_shape, to_shape
 from pydantic import ValidationError
 from shapely.geometry import mapping
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import AdminUser, CurrentUser, SessionDep
+from app.models.consumption import DailyConsumption
 from app.models.region import District, Region
 from app.models.zone import GasZone, WeatherPoint, ZoneStatistics
 from app.schemas.zone import (
     GeoJSONImportResult,
+    SelectedAreaRequest,
+    SelectedAreaResult,
     ZoneCreate,
     ZoneRead,
     ZoneStatisticsRead,
@@ -26,6 +29,10 @@ from app.services.zones.geometry import (
     parse_zone_geometry,
     sample_zone_points,
     zone_center,
+)
+from app.services.zones.uzbekistan_admin_areas import (
+    AdministrativeAreaSourceError,
+    get_uzbekistan_administrative_regions,
 )
 
 router = APIRouter(prefix="/zones", tags=["geozones"])
@@ -126,6 +133,97 @@ def _zone_read(zone: GasZone) -> ZoneRead:
 def _zone_query():
     return select(GasZone).options(
         selectinload(GasZone.statistics), selectinload(GasZone.weather_points)
+    )
+
+
+@router.post(
+    "/select-area",
+    response_model=SelectedAreaResult,
+    summary="Create or select a zone from the Uzbekistan region and district catalog",
+)
+def select_administrative_area(
+    payload: SelectedAreaRequest,
+    session: SessionDep,
+    _: AdminUser,
+) -> SelectedAreaResult:
+    try:
+        catalog = get_uzbekistan_administrative_regions()
+    except AdministrativeAreaSourceError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    region_data = next((item for item in catalog if item.code == payload.region_code), None)
+    if region_data is None:
+        raise HTTPException(status_code=404, detail="Selected region was not found")
+    district_data = next(
+        (item for item in region_data.districts if item.code == payload.district_code),
+        None,
+    )
+    if district_data is None:
+        raise HTTPException(status_code=404, detail="Selected district was not found")
+
+    region = session.scalar(select(Region).where(Region.code == region_data.code))
+    if region is None:
+        region = Region(code=region_data.code, name=region_data.name)
+        session.add(region)
+        session.flush()
+    elif not region.is_active:
+        region.is_active = True
+
+    district = session.scalar(
+        select(District).where(
+            District.region_id == region.id,
+            District.code == district_data.code,
+        )
+    )
+    if district is None:
+        district = District(
+            region_id=region.id,
+            code=district_data.code,
+            name=district_data.name,
+        )
+        session.add(district)
+        session.flush()
+    elif not district.is_active:
+        district.is_active = True
+
+    zone_code = f"{region.code}-{district.code}"[:32].rstrip("-")
+    existing_zone = session.scalar(_zone_query().where(GasZone.code == zone_code))
+    if existing_zone is not None:
+        session.commit()
+        zone = existing_zone
+    else:
+        geometry = _validate_boundary(district_data.boundary)
+        zone = _make_zone(
+            ZoneCreate(
+                code=zone_code,
+                name=district_data.name,
+                region_id=region.id,
+                district_id=district.id,
+                boundary=district_data.boundary,
+            ),
+            geometry,
+        )
+        session.add(zone)
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+            raise HTTPException(
+                status_code=409, detail="Selected district conflicts with existing data"
+            ) from None
+        session.refresh(zone)
+
+    actual_rows = session.scalar(
+        select(func.count())
+        .select_from(DailyConsumption)
+        .where(
+            DailyConsumption.zone_id == zone.id,
+            DailyConsumption.data_kind == "actual",
+        )
+    )
+    return SelectedAreaResult(
+        zone=_zone_read(zone),
+        actual_consumption_rows=actual_rows or 0,
     )
 
 

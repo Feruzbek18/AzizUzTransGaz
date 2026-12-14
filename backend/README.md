@@ -35,8 +35,10 @@ protected user endpoint.
 - `POST /api/v1/auth/token` and `GET /api/v1/auth/me`
 - `GET /api/v1/users`, `POST /api/v1/users`, `PATCH /api/v1/users/{id}/active` (admin only)
 - `GET /api/v1/regions` and `POST /api/v1/regions` (write is admin-only)
+- `GET /api/v1/regions/catalog` (Uzbekistan administrative boundaries from GeoBoundaries)
 - `GET /api/v1/regions/{id}/districts` and `POST /api/v1/regions/{id}/districts` (write is admin-only)
 - `GET /api/v1/zones`, `GET /api/v1/zones/{id}`, `POST /api/v1/zones`, `PATCH /api/v1/zones/{id}`
+- `POST /api/v1/zones/select-area` (create/select a district zone from the administrative catalog)
 - `GET /api/v1/zones/geojson` and `POST /api/v1/zones/geojson` (GeoJSON import is admin-only)
 - `POST /api/v1/weather/sync`, `GET /api/v1/weather/sync-runs`, `GET /api/v1/weather/zones/{id}`
 - `POST /api/v1/imports/consumption?data_kind=actual|demo`
@@ -55,6 +57,12 @@ imports keep `actual` and `demo` records separate and return row-level validatio
 training compares four scikit-learn regressors using chronological splits; forecasting is recursive
 for 1, 7, 10, or 14 days. When supply capacity/plans are absent, risk is explicitly marked as
 `estimated_demand_only`, not as a confirmed shortage.
+
+The web app's region selector uses the GeoBoundaries Uzbekistan ADM1/ADM2 catalog to create a
+district zone and its weather sample points; it does not require the user to upload or draw
+GeoJSON. Boundary catalog availability requires an internet connection. Real gas-demand forecasts
+still require historical actual consumption records for model training; weather data alone is not
+gas-consumption history.
 
 ## Validation
 

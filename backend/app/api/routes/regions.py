@@ -6,9 +6,48 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import AdminUser, CurrentUser, SessionDep
 from app.models.region import District, Region
-from app.schemas.region import DistrictCreate, DistrictRead, RegionCreate, RegionRead
+from app.schemas.region import (
+    AdministrativeDistrictCatalog,
+    AdministrativeRegionCatalog,
+    DistrictCreate,
+    DistrictRead,
+    RegionCreate,
+    RegionRead,
+)
+from app.services.zones.uzbekistan_admin_areas import (
+    AdministrativeAreaSourceError,
+    get_uzbekistan_administrative_regions,
+)
 
 router = APIRouter(prefix="/regions", tags=["regions"])
+
+
+@router.get("/catalog", summary="List Uzbek regions and districts with map boundaries")
+def list_uzbekistan_catalog(_: CurrentUser) -> dict:
+    try:
+        regions = get_uzbekistan_administrative_regions()
+    except AdministrativeAreaSourceError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+    return {
+        "source": "geoBoundaries gbOpen Uzbekistan ADM1/ADM2",
+        "license": "CC BY 3.0 IGO (districts); Open Data Commons ODbL 1.0 (regions)",
+        "source_url": "https://www.geoboundaries.org/",
+        "regions": [
+            AdministrativeRegionCatalog(
+                code=region.code,
+                name=region.name,
+                districts=[
+                    AdministrativeDistrictCatalog(
+                        code=district.code,
+                        name=district.name,
+                        boundary=district.boundary,
+                    )
+                    for district in region.districts
+                ],
+            ).model_dump()
+            for region in regions
+        ],
+    }
 
 
 @router.get("", response_model=list[RegionRead], summary="List regions")

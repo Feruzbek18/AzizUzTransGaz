@@ -24,6 +24,7 @@ import {
   YAxis,
 } from "recharts";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import MapPanel from "@/components/MapPanel";
 import {
   apiGet,
@@ -33,18 +34,29 @@ import {
   DashboardSummary,
   DashboardZone,
   ForecastRun,
+  getUzbekistanAreaCatalog,
   getLatestForecast,
   login,
   ModelRun,
-  Region,
   requestWeatherSync,
+  selectAdministrativeArea,
+  UzbekistanAreaCatalog,
   uploadConsumption,
-  uploadZones,
   WeatherSyncRun,
 } from "@/lib/api";
 
+const UzbekistanZoneMap = dynamic(() => import("@/components/UzbekistanZoneMap"), {
+  ssr: false,
+});
+
 type View = "dashboard" | "zones" | "weather" | "imports";
-type ActiveOperation = { kind: "forecast" | "weather" | "training"; runId: string };
+type ActiveOperation = {
+  kind: "forecast" | "weather" | "training";
+  runId: string;
+  zoneId?: string;
+  actualRows?: number;
+  forecastAfterTraining?: boolean;
+};
 
 const views: { id: View; label: string; Icon: typeof Gauge }[] = [
   { id: "dashboard", label: "Bosh sahifa", Icon: Gauge },
@@ -75,7 +87,9 @@ export default function Home() {
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [regions, setRegions] = useState<Region[]>([]);
+  const [areaCatalog, setAreaCatalog] = useState<UzbekistanAreaCatalog | null>(null);
+  const [areaCatalogError, setAreaCatalogError] = useState("");
+  const [areaCatalogLoading, setAreaCatalogLoading] = useState(false);
   const [forecast, setForecast] = useState<ForecastRun | null>(null);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -85,9 +99,8 @@ export default function Home() {
   const [horizon, setHorizon] = useState<7 | 14>(14);
   const [dataKind, setDataKind] = useState<"actual" | "demo">("actual");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [zoneFile, setZoneFile] = useState<File | null>(null);
-  const [regionCode, setRegionCode] = useState("");
-  const [regionName, setRegionName] = useState("");
+  const [selectedRegionCode, setSelectedRegionCode] = useState("");
+  const [selectedDistrictCode, setSelectedDistrictCode] = useState("");
   const [importErrors, setImportErrors] = useState<{ row_number: number; message: string }[]>([]);
   const [activeOperation, setActiveOperation] = useState<ActiveOperation | null>(null);
   const [operationStatus, setOperationStatus] = useState("");
@@ -99,16 +112,14 @@ export default function Home() {
   }, []);
 
   const loadDashboard = useCallback(async (accessToken: string) => {
-    const [currentUser, nextSummary, nextForecast, nextRegions] = await Promise.all([
+    const [currentUser, nextSummary, nextForecast] = await Promise.all([
       apiGet<CurrentUser>("/api/v1/auth/me", accessToken),
       apiGet<DashboardSummary>("/api/v1/dashboard/summary", accessToken),
       getLatestForecast(accessToken),
-      apiGet<Region[]>("/api/v1/regions", accessToken),
     ]);
     setUser(currentUser);
     setSummary(nextSummary);
     setForecast(nextForecast);
-    setRegions(nextRegions);
     setSelectedZoneId((current) =>
       current && nextSummary.zones.some((zone) => zone.zone_id === current)
         ? current
@@ -116,6 +127,34 @@ export default function Home() {
     );
     setLoadError("");
   }, []);
+
+  useEffect(() => {
+    if (!token) {
+      setAreaCatalog(null);
+      setAreaCatalogError("");
+      return;
+    }
+    let active = true;
+    setAreaCatalogLoading(true);
+    setAreaCatalogError("");
+    getUzbekistanAreaCatalog(token)
+      .then((catalog) => {
+        if (active) setAreaCatalog(catalog);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setAreaCatalogError(
+            error instanceof Error ? error.message : "Hududlar ro'yxatini olib bo'lmadi",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setAreaCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   useEffect(() => {
     if (!token) {
@@ -157,6 +196,7 @@ export default function Home() {
         let status: string;
         let errorMessage: string | null = null;
         let completedForecast: ForecastRun | null = null;
+        let completedModelRun: ModelRun | null = null;
 
         if (operation.kind === "forecast") {
           completedForecast = await apiGet<ForecastRun>(
@@ -166,12 +206,12 @@ export default function Home() {
           status = completedForecast.status;
           errorMessage = completedForecast.error_message;
         } else if (operation.kind === "training") {
-          const run = await apiGet<ModelRun>(
+          completedModelRun = await apiGet<ModelRun>(
             `/api/v1/models/runs/${operation.runId}`,
             accessToken,
           );
-          status = run.status;
-          errorMessage = run.error_message;
+          status = completedModelRun.status;
+          errorMessage = completedModelRun.error_message;
         } else {
           const runs = await apiGet<WeatherSyncRun[]>("/api/v1/weather/sync-runs", accessToken);
           const run = runs.find((item) => item.id === operation.runId);
@@ -187,10 +227,55 @@ export default function Home() {
             if (completedForecast) setForecast(completedForecast);
           }
           if (cancelled) return;
+          if (
+            status !== "failed" &&
+            operation.kind === "weather" &&
+            operation.actualRows !== undefined
+          ) {
+            if (operation.actualRows < 31 || !operation.zoneId) {
+              setNotice(
+                `Ob-havo yangilandi. Haqiqiy bashorat uchun tanlangan tumanda kamida 31 kunlik actual gaz sarfi kerak (hozir: ${operation.actualRows} qator).`,
+              );
+              setActiveOperation(null);
+              return;
+            }
+            const training = await apiPost<{ run_id: string; status: string }>(
+              "/api/v1/models/train",
+              accessToken,
+              { zone_id: operation.zoneId },
+            );
+            setActiveOperation({
+              kind: "training",
+              runId: training.run_id,
+              zoneId: operation.zoneId,
+              forecastAfterTraining: true,
+            });
+            setOperationStatus(training.status);
+            setNotice("Ob-havo tayyor. Tanlangan tuman uchun model o'qitilmoqda.");
+            return;
+          }
+          if (
+            status === "succeeded" &&
+            operation.kind === "training" &&
+            operation.forecastAfterTraining &&
+            operation.zoneId
+          ) {
+            const nextForecast = await apiPost<{ run_id: string; status: string }>(
+              "/api/v1/forecasts",
+              accessToken,
+              { horizon_days: 14 },
+            );
+            setActiveOperation({ kind: "forecast", runId: nextForecast.run_id });
+            setOperationStatus(nextForecast.status);
+            setNotice("Model tayyor. 14 kunlik bashorat hisoblanmoqda.");
+            return;
+          }
           setNotice(
             status === "failed"
               ? `Amal bajarilmadi: ${errorMessage ?? "Backend xatolik qaytardi"}`
-              : `Amal yakunlandi: ${status}`,
+              : operation.kind === "weather"
+                ? `Tanlangan hudud ob-havosi ${status === "partial" ? "qisman " : ""}yangilandi. Haqiqiy bashorat uchun gaz sarfi tarixi kerak.`
+                : `Amal yakunlandi: ${status}`,
           );
           setActiveOperation(null);
         } else {
@@ -209,44 +294,6 @@ export default function Home() {
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [token, activeOperation, loadDashboard]);
-
-  async function submitRegion(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!token || !isAdmin) return;
-    setBusy(true);
-    setNotice("");
-    try {
-      const region = await apiPost<Region>("/api/v1/regions", token, {
-        code: regionCode,
-        name: regionName,
-      });
-      setRegionCode("");
-      setRegionName("");
-      setNotice(`${region.name} hududi yaratildi (${region.code})`);
-      await loadDashboard(token);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Hudud yaratilmadi");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submitZones(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!token || !isAdmin || !zoneFile) return;
-    setBusy(true);
-    setNotice("");
-    try {
-      const result = await uploadZones(token, zoneFile);
-      setZoneFile(null);
-      setNotice(`${result.imported_count} ta geozona backendga import qilindi`);
-      await loadDashboard(token);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "GeoJSON import qilinmadi");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   const chartData = useMemo(() => {
     if (!forecast) return [];
@@ -267,11 +314,47 @@ export default function Home() {
   }, [forecast, horizon]);
 
   const selectedZone = summary?.zones.find((zone) => zone.zone_id === selectedZoneId) ?? null;
+  const selectedRegion = areaCatalog?.regions.find(
+    (region) => region.code === selectedRegionCode,
+  );
+  const selectedDistrict = selectedRegion?.districts.find(
+    (district) => district.code === selectedDistrictCode,
+  );
   const isAdmin = user?.role === "admin";
   const rankedZones = [...(summary?.zones ?? [])]
     .filter((zone) => zone.forecast_14d_m3 !== null)
     .sort((a, b) => (b.forecast_14d_m3 ?? 0) - (a.forecast_14d_m3 ?? 0))
     .slice(0, 6);
+
+  async function selectArea() {
+    if (!token || !isAdmin || !selectedRegion || !selectedDistrict || activeOperation) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const zone = await selectAdministrativeArea(
+        token,
+        selectedRegion.code,
+        selectedDistrict.code,
+      );
+      await loadDashboard(token);
+      setSelectedZoneId(zone.zone.id);
+      const result = await requestWeatherSync(token);
+      setActiveOperation({
+        kind: "weather",
+        runId: result.sync_run_id,
+        zoneId: zone.zone.id,
+        actualRows: zone.actual_consumption_rows,
+      });
+      setOperationStatus(result.status);
+      setNotice(
+        `${selectedDistrict.name}, ${selectedRegion.name} tanlandi. Ob-havo ma'lumoti olinmoqda.`,
+      );
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Hududni tanlab bo'lmadi");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submitLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -534,23 +617,66 @@ export default function Home() {
             </section>
 
             {view === "zones" ? <section className="data-panel">
-              <h3>Geozonalarni backendga kiritish</h3>
-              <p>Avval hudud yarating, so'ng shu kodga mos GeoJSON FeatureCollection import qiling. Zona yaratilganda ob-havo nuqtalari avtomatik hosil qilinadi.</p>
+              <h3>Viloyat va tumanni tanlang</h3>
+              <p>Tanlangan tumanning xarita chegarasi avtomatik olinadi. GeoJSON fayl chizish yoki yuklash shart emas.</p>
               {isAdmin ? <>
-                <form onSubmit={submitRegion}>
-                  <label htmlFor="region-code" className="eyebrow">Hudud kodi</label>
-                  <input id="region-code" className="text-input" required minLength={2} maxLength={32} value={regionCode} onChange={(event) => setRegionCode(event.target.value)} placeholder="TOSHKENT" />
-                  <label htmlFor="region-name" className="eyebrow" style={{ display: "block", marginTop: 10 }}>Hudud nomi</label>
-                  <input id="region-name" className="text-input" required minLength={2} maxLength={160} value={regionName} onChange={(event) => setRegionName(event.target.value)} placeholder="Toshkent shahri" />
-                  <button className="primary-button" type="submit" disabled={busy} style={{ width: "100%", marginTop: 12 }}>Hudud yaratish</button>
-                </form>
-                <div className="status-line">Mavjud region_code: {regions.length ? regions.map((region) => region.code).join(", ") : "hali hudud yo'q"}</div>
-                <form onSubmit={submitZones}>
-                  <label htmlFor="zone-file" className="eyebrow">GeoJSON geozonalar</label>
-                  <input id="zone-file" className="file-input" type="file" accept=".geojson,.json,application/geo+json,application/json" onChange={(event) => setZoneFile(event.target.files?.[0] ?? null)} />
-                  <button className="primary-button" type="submit" disabled={busy || !zoneFile} style={{ width: "100%", marginTop: 12 }}>Geozonalarni import qilish</button>
-                </form>
-              </> : <p>Geozona va hududlarni boshqarish administrator huquqini talab qiladi.</p>}
+                {areaCatalogLoading && !areaCatalog ? <div className="status-line">O‘zbekiston hududlari yuklanmoqda...</div> : null}
+                {areaCatalogError ? <div className="error-message">{areaCatalogError}</div> : null}
+                {areaCatalog ? <>
+                  <label htmlFor="region-select" className="eyebrow">Viloyat</label>
+                  <select
+                    id="region-select"
+                    className="select-input"
+                    value={selectedRegionCode}
+                    onChange={(event) => {
+                      setSelectedRegionCode(event.target.value);
+                      setSelectedDistrictCode("");
+                    }}
+                  >
+                    <option value="">Viloyatni tanlang</option>
+                    {areaCatalog.regions.map((region) => (
+                      <option key={region.code} value={region.code}>{region.name}</option>
+                    ))}
+                  </select>
+                  <label htmlFor="district-select" className="eyebrow" style={{ display: "block", marginTop: 12 }}>Tuman / shahar</label>
+                  <select
+                    id="district-select"
+                    className="select-input"
+                    disabled={!selectedRegion}
+                    value={selectedDistrictCode}
+                    onChange={(event) => setSelectedDistrictCode(event.target.value)}
+                  >
+                    <option value="">Tumanni tanlang</option>
+                    {selectedRegion?.districts.map((district) => (
+                      <option key={district.code} value={district.code}>{district.name}</option>
+                    ))}
+                  </select>
+                  {selectedRegion && selectedDistrict ? (
+                    <div className="area-map-wrap">
+                      <UzbekistanZoneMap
+                        regionName={selectedRegion.name}
+                        districtName={selectedDistrict.name}
+                        geometry={selectedDistrict.boundary}
+                      />
+                    </div>
+                  ) : null}
+                  <div className="warning-strip">
+                    Haqiqiy gaz bashorati uchun tanlangan tumanning avvalgi gaz sarfi ma'lumotlari kerak. Ob-havo avtomatik olinadi.
+                  </div>
+                  <button
+                    className="primary-button"
+                    type="button"
+                    disabled={busy || !!activeOperation || !selectedRegion || !selectedDistrict}
+                    onClick={selectArea}
+                    style={{ width: "100%", marginTop: 12 }}
+                  >
+                    {busy || activeOperation ? "Bajarilmoqda..." : "Tumanni tanlash va ob-havoni olish"}
+                  </button>
+                  <div className="map-attribution">
+                    Chegaralar: {areaCatalog.source} · {areaCatalog.license} · <a href={areaCatalog.source_url} target="_blank" rel="noreferrer">manba</a>
+                  </div>
+                </> : null}
+              </> : <p>Hudud tanlash administrator huquqini talab qiladi.</p>}
             </section> : view === "imports" ? <div>
               {isAdmin ? <ImportPanel dataKind={dataKind} setDataKind={setDataKind} selectedFile={selectedFile} setSelectedFile={setSelectedFile} busy={busy} onSubmit={submitImport} /> : <section className="data-panel"><h3>Import uchun ruxsat kerak</h3><p>Iste'mol ma'lumotlarini faqat administrator import qilishi mumkin.</p></section>}
               {!!importErrors.length && <div className="error-message">{importErrors.slice(0, 5).map((item) => <div key={`${item.row_number}-${item.message}`}>Qator {item.row_number}: {item.message}</div>)}</div>}

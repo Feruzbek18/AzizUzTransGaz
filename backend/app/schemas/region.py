@@ -57,3 +57,15 @@ class DistrictRead(BaseModel):
     code: str
     name: str
     is_active: bool
+
+
+class AdministrativeDistrictCatalog(BaseModel):
+    code: str
+    name: str
+    boundary: dict
+
+
+class AdministrativeRegionCatalog(BaseModel):
+    code: str
+    name: str
+    districts: list[AdministrativeDistrictCatalog]

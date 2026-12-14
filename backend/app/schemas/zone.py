@@ -100,3 +100,13 @@ class ZoneRead(BaseModel):
 class GeoJSONImportResult(BaseModel):
     imported_count: int
     zone_ids: list[UUID]
+
+
+class SelectedAreaRequest(BaseModel):
+    region_code: str = Field(min_length=2, max_length=32)
+    district_code: str = Field(min_length=2, max_length=32)
+
+
+class SelectedAreaResult(BaseModel):
+    zone: ZoneRead
+    actual_consumption_rows: int

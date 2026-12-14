@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_session
 from app.core.admin_bootstrap import create_initial_admin
+from app.services.zones.uzbekistan_admin_areas import AdministrativeArea, AdministrativeRegion
 from tests.conftest import token_for
 
 
@@ -32,6 +33,62 @@ def test_admin_can_create_region_and_district(client: TestClient, seeded_user) -
     )
     assert district_response.status_code == 201
     assert district_response.json()["region_id"] == region["id"]
+
+
+def test_admin_catalog_lists_hierarchical_areas_and_boundaries(
+    client: TestClient, seeded_user, monkeypatch
+) -> None:
+    catalog = (
+        AdministrativeRegion(
+            code="XORAZM-REGION",
+            name="Xorazm viloyati",
+            districts=(
+                AdministrativeArea(
+                    code="URGENCH",
+                    name="Urganch tumani",
+                    boundary={
+                        "type": "Polygon",
+                        "coordinates": [
+                            [[60.5, 41.5], [60.6, 41.5], [60.6, 41.6], [60.5, 41.6], [60.5, 41.5]]
+                        ],
+                    },
+                ),
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        "app.api.routes.regions.get_uzbekistan_administrative_regions",
+        lambda: catalog,
+    )
+    token = token_for(client, "admin@example.com", "correct-horse-battery-staple")
+    response = client.get(
+        "/api/v1/regions/catalog",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["regions"][0]["name"] == "Xorazm viloyati"
+    assert result["regions"][0]["districts"][0]["name"] == "Urganch tumani"
+    assert result["regions"][0]["districts"][0]["boundary"]["type"] == "Polygon"
+
+
+def test_area_selection_rejects_unknown_region(
+    client: TestClient, seeded_user, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "app.api.routes.zones.get_uzbekistan_administrative_regions",
+        lambda: (),
+    )
+    token = token_for(client, "admin@example.com", "correct-horse-battery-staple")
+    response = client.post(
+        "/api/v1/zones/select-area",
+        json={"region_code": "UNKNOWN", "district_code": "UNKNOWN"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Selected region was not found"
 
 
 def test_regular_user_cannot_create_region(client: TestClient, seeded_user) -> None:
