@@ -104,14 +104,24 @@ async function decode<T>(response: Response): Promise<T> {
   if (!response.ok) {
     let message = `Request failed (${response.status})`;
     try {
-      const body = await response.json();
-      if (typeof body.detail === "string") {
-        message = body.detail;
-      } else if (Array.isArray(body.detail)) {
-        message = body.detail
-          .map((item) => {
-            if (!item || typeof item.msg !== "string") return "";
-            const field = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : null;
+      const body: unknown = await response.json();
+      const detail =
+        body && typeof body === "object" && "detail" in body ? body.detail : undefined;
+      if (typeof detail === "string") {
+        message = detail;
+      } else if (Array.isArray(detail)) {
+        message = detail
+          .map((item: unknown) => {
+            if (
+              !item ||
+              typeof item !== "object" ||
+              !("msg" in item) ||
+              typeof item.msg !== "string"
+            ) {
+              return "";
+            }
+            const location = "loc" in item && Array.isArray(item.loc) ? item.loc : [];
+            const field = location.length ? location[location.length - 1] : null;
             return field ? `${String(field)}: ${item.msg}` : item.msg;
           })
           .filter(Boolean)

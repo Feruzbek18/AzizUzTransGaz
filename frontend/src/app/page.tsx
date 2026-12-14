@@ -147,8 +147,10 @@ export default function Home() {
 
   useEffect(() => {
     if (!token || !activeOperation) return;
+    const accessToken = token;
+    const operation = activeOperation;
     let cancelled = false;
-    let timer: ReturnType<typeof window.setTimeout> | null = null;
+    let timer: number | null = null;
 
     async function checkOperation() {
       try {
@@ -156,23 +158,23 @@ export default function Home() {
         let errorMessage: string | null = null;
         let completedForecast: ForecastRun | null = null;
 
-        if (activeOperation.kind === "forecast") {
+        if (operation.kind === "forecast") {
           completedForecast = await apiGet<ForecastRun>(
-            `/api/v1/forecasts/runs/${activeOperation.runId}`,
-            token,
+            `/api/v1/forecasts/runs/${operation.runId}`,
+            accessToken,
           );
           status = completedForecast.status;
           errorMessage = completedForecast.error_message;
-        } else if (activeOperation.kind === "training") {
+        } else if (operation.kind === "training") {
           const run = await apiGet<ModelRun>(
-            `/api/v1/models/runs/${activeOperation.runId}`,
-            token,
+            `/api/v1/models/runs/${operation.runId}`,
+            accessToken,
           );
           status = run.status;
           errorMessage = run.error_message;
         } else {
-          const runs = await apiGet<WeatherSyncRun[]>("/api/v1/weather/sync-runs", token);
-          const run = runs.find((item) => item.id === activeOperation.runId);
+          const runs = await apiGet<WeatherSyncRun[]>("/api/v1/weather/sync-runs", accessToken);
+          const run = runs.find((item) => item.id === operation.runId);
           status = run?.status ?? "queued";
           errorMessage = run?.last_error ?? null;
         }
@@ -181,7 +183,7 @@ export default function Home() {
         setOperationStatus(status);
         if (["succeeded", "partial", "failed"].includes(status)) {
           if (status !== "failed") {
-            await loadDashboard(token);
+            await loadDashboard(accessToken);
             if (completedForecast) setForecast(completedForecast);
           }
           if (cancelled) return;
@@ -201,50 +203,50 @@ export default function Home() {
       }
     }
 
-    async function submitRegion(event: FormEvent<HTMLFormElement>) {
-      event.preventDefault();
-      if (!token || !isAdmin) return;
-      setBusy(true);
-      setNotice("");
-      try {
-        const region = await apiPost<Region>("/api/v1/regions", token, {
-          code: regionCode,
-          name: regionName,
-        });
-        setRegionCode("");
-        setRegionName("");
-        setNotice(`${region.name} hududi yaratildi (${region.code})`);
-        await loadDashboard(token);
-      } catch (error) {
-        setNotice(error instanceof Error ? error.message : "Hudud yaratilmadi");
-      } finally {
-        setBusy(false);
-      }
-    }
-
-    async function submitZones(event: FormEvent<HTMLFormElement>) {
-      event.preventDefault();
-      if (!token || !isAdmin || !zoneFile) return;
-      setBusy(true);
-      setNotice("");
-      try {
-        const result = await uploadZones(token, zoneFile);
-        setZoneFile(null);
-        setNotice(`${result.imported_count} ta geozona backendga import qilindi`);
-        await loadDashboard(token);
-      } catch (error) {
-        setNotice(error instanceof Error ? error.message : "GeoJSON import qilinmadi");
-      } finally {
-        setBusy(false);
-      }
-    }
-
     void checkOperation();
     return () => {
       cancelled = true;
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [token, activeOperation, loadDashboard]);
+
+  async function submitRegion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token || !isAdmin) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const region = await apiPost<Region>("/api/v1/regions", token, {
+        code: regionCode,
+        name: regionName,
+      });
+      setRegionCode("");
+      setRegionName("");
+      setNotice(`${region.name} hududi yaratildi (${region.code})`);
+      await loadDashboard(token);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Hudud yaratilmadi");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitZones(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token || !isAdmin || !zoneFile) return;
+    setBusy(true);
+    setNotice("");
+    try {
+      const result = await uploadZones(token, zoneFile);
+      setZoneFile(null);
+      setNotice(`${result.imported_count} ta geozona backendga import qilindi`);
+      await loadDashboard(token);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "GeoJSON import qilinmadi");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const chartData = useMemo(() => {
     if (!forecast) return [];
