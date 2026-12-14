@@ -1,0 +1,1 @@
+"""Open-Meteo ingestion and aggregation services."""

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Gas Forecast · UI Preview</title>
+  <style>
+    :root{--ink:#202b28;--muted:#687571;--line:#dce4e0;--paper:#f3f6f4;--white:#fff;--forest:#193932;--leaf:#5da27b;--amber:#dcaa50;--coral:#c85d4d}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;color:var(--ink);background:var(--paper);font:13px "Trebuchet MS","Segoe UI",sans-serif}button,input,select{font:inherit}button{cursor:pointer}
+    .shell{display:grid;min-height:100vh;grid-template-columns:220px minmax(0,1fr)}.side{display:flex;flex-direction:column;padding:22px 14px;color:#edf4f0;background:var(--forest)}
+    .brand{display:flex;gap:11px;align-items:center;padding:2px 10px 28px}.mark{display:grid;width:36px;height:36px;place-items:center;border:1px solid #6fa88a;color:#b7dfc8;font-size:19px}.brand-name{font:20px Georgia,serif}.caption{margin-top:3px;color:#9eb4ab;font-size:10px;letter-spacing:1px}.nav-label{padding:12px;color:#9eb4ab;font-size:10px;font-weight:bold;text-transform:uppercase}.nav{display:flex;gap:11px;align-items:center;width:100%;padding:11px 12px;border:0;color:#d3e2dc;background:transparent;text-align:left}.nav:hover,.nav.active{color:#fff;background:#2a5147}.side-note{margin-top:auto;padding:14px 12px;border-top:1px solid #36554d;color:#a9beb5;font-size:11px;line-height:1.6}
+    main{min-width:0;padding:0 30px 34px}.top{display:flex;min-height:76px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.eyebrow{color:var(--muted);font-size:10px;letter-spacing:1px;text-transform:uppercase}.title{margin:4px 0 0;font:26px Georgia,serif}.date{color:var(--muted);font-size:12px}.content{max-width:1500px;margin:auto}.head{display:flex;align-items:end;justify-content:space-between;gap:18px;margin:24px 0 14px}.head h2,.box-title{margin:0;font:20px Georgia,serif}.sub{margin:5px 0 0;color:var(--muted);font-size:11px}.button{display:inline-flex;min-height:38px;align-items:center;justify-content:center;gap:8px;padding:8px 13px;border:1px solid var(--forest);color:#fff;background:var(--forest);font-size:12px}.button[disabled]{opacity:.65}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block:1px solid var(--line);background:#fff}.kpi{min-height:108px;padding:18px 20px;border-right:1px solid var(--line)}.kpi:last-child{border:0}.k-label{color:var(--muted);font-size:11px}.k-value{margin-top:15px;color:#89948f;font:26px Georgia,serif}.k-note{margin-top:4px;color:var(--muted);font-size:10px}
+    .notice{display:flex;gap:9px;align-items:center;margin-top:15px;padding:11px 13px;border-left:3px solid var(--amber);color:#725b31;background:#fbf7ed;font-size:11px}.work{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(270px,.75fr);gap:22px;margin-top:27px}.panel{min-width:0;border-top:2px solid var(--forest);background:#fff}.map-head{display:flex;align-items:start;justify-content:space-between;gap:12px;padding:16px 18px 12px}.map-head h2{margin:0;font:19px Georgia,serif}.map-head p{margin:5px 0 0;color:var(--muted);font-size:11px}.legend{display:flex;gap:11px;align-items:center;padding-top:4px;color:var(--muted);font-size:10px;white-space:nowrap}.legend span{display:inline-flex;gap:5px;align-items:center}.dot{width:8px;height:8px;border-radius:50%}.map{height:420px;background:#e8efeb}.map iframe{width:100%;height:100%;border:0}.rail{display:flex;flex-direction:column;gap:19px}.rail .panel{padding:16px 18px;border-top-color:#9caf9f}.rail h3{margin:0 0 13px;font:17px Georgia,serif}.empty{display:grid;min-height:88px;place-items:center;color:var(--muted);font-size:11px;text-align:center}.detail-line{padding:11px 0;border-top:1px solid #edf1ef;color:var(--muted);font-size:11px}.lower{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,.8fr);gap:22px;margin-top:25px}.chart{padding:17px 18px 15px;border-top-color:var(--amber)}.chart-head{display:flex;align-items:start;justify-content:space-between}.chart h2{margin:0;font:19px Georgia,serif}.chart-placeholder{display:grid;height:230px;place-items:center;margin-top:10px;border-bottom:1px solid #edf1ef;color:var(--muted);font-size:11px;background:repeating-linear-gradient(to bottom,transparent 0,transparent 56px,#edf1ef 57px)}.tools{padding:16px 18px;border-top-color:#7394a1}.tools h3{margin:0;font:18px Georgia,serif}.tools p{color:var(--muted);font-size:11px;line-height:1.6}.tools-row{display:flex;gap:8px;margin-top:12px}.tools button{flex:1}.secondary{border-color:var(--line);color:var(--forest);background:#fff}.status{margin-top:10px;color:#286d4b;font-size:11px;line-height:1.5}.file{max-width:100%;font-size:11px}.hidden{display:none}.mobile-nav{display:none}
+    @media(max-width:1000px){.shell{grid-template-columns:190px minmax(0,1fr)}main{padding-inline:20px}.work{grid-template-columns:minmax(0,1.4fr) minmax(230px,.8fr);gap:15px}}
+    @media(max-width:740px){.shell{display:block}.side{display:none}main{padding:0 13px 24px}.top{min-height:66px}.title{font-size:22px}.date{display:none}.mobile-nav{display:flex;gap:3px;overflow:auto;margin:10px 0;border-bottom:1px solid var(--line)}.mobile-nav .nav{flex:0 0 auto;width:auto;padding:9px;color:var(--muted)}.mobile-nav .active{color:var(--forest);background:transparent;border-bottom:2px solid var(--forest)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi:nth-child(2){border-right:0}.kpi:nth-child(-n+2){border-bottom:1px solid var(--line)}.work,.lower{grid-template-columns:1fr;gap:15px}.map{height:340px}.legend{flex-wrap:wrap;justify-content:start;padding-top:11px}.map-head{display:block}}
+    @media(max-width:420px){.kpi{min-height:93px;padding:14px 12px}.k-value{font-size:23px}.map{height:310px}}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside class="side">
+      <div class="brand"><div class="mark">⌁</div><div><div class="brand-name">Gas Forecast</div><div class="caption">UZBEKISTAN · DEMAND</div></div></div>
+      <div class="nav-label">Monitoring</div>
+      <button class="nav active" data-view="dashboard">◫ &nbsp; Bosh sahifa</button>
+      <button class="nav" data-view="zones">⌖ &nbsp; Geozonalar</button>
+      <button class="nav" data-view="weather">☼ &nbsp; Ob-havo</button>
+      <button class="nav" data-view="imports">⇧ &nbsp; Ma'lumot importi</button>
+      <div class="side-note">Demo raqamlar ko'rsatilmaydi. Dashboard real kuzatuv va forecast bo'lmaganda bo'sh holatni ko'rsatadi.</div>
+    </aside>
+    <main>
+      <header class="top"><div><div class="eyebrow">O'zbekiston · gaz ta'minoti</div><h1 class="title">Talab monitoringi</h1></div><div class="date" id="today"></div></header>
+      <nav class="mobile-nav"><button class="nav active">◫ &nbsp; Umumiy</button><button class="nav">⌖ &nbsp; Xarita</button><button class="nav">☼ &nbsp; Ob-havo</button></nav>
+      <div class="content">
+        <div class="head"><div><h2>Umumiy ko'rsatkichlar</h2><p class="sub">Haqiqiy iste'mol yozuvlari hali yuklanmagan</p></div><button class="button" disabled>↗ &nbsp; Forecast yaratish</button></div>
+        <section class="kpis">
+          <div class="kpi"><div class="k-label">Oxirgi kun iste'moli</div><div class="k-value">— <span style="font:12px 'Trebuchet MS'">m³</span></div><div class="k-note">Real kuzatuvlar kutilmoqda</div></div>
+          <div class="kpi"><div class="k-label">Ertangi forecast</div><div class="k-value">— <span style="font:12px 'Trebuchet MS'">m³</span></div><div class="k-note">Model va ma'lumot talab qilinadi</div></div>
+          <div class="kpi"><div class="k-label">7 kunlik talab</div><div class="k-value">— <span style="font:12px 'Trebuchet MS'">m³</span></div><div class="k-note">Kunlik prognozlar yig'indisi</div></div>
+          <div class="kpi"><div class="k-label">14 kunlik talab</div><div class="k-value">— <span style="font:12px 'Trebuchet MS'">m³</span></div><div class="k-note">Model aniqligi: —</div></div>
+        </section>
+        <div class="notice">△ &nbsp; Preview rejimi: real ma'lumot mavjud emas. CSV/XLSX importi va PostGIS geozona chegaralari tayyor bo'lgach dashboard to'ladi.</div>
+        <div class="work">
+          <section class="panel">
+            <div class="map-head"><div><h2>Gaz ta'minoti geozonalari</h2><p>OpenStreetMap · hududlar GeoJSON importidan keyin ko'rsatiladi</p></div><div class="legend"><span><i class="dot" style="background:var(--leaf)"></i>Me'yor</span><span><i class="dot" style="background:var(--amber)"></i>Talab oshishi</span><span><i class="dot" style="background:var(--coral)"></i>Yuqori</span></div></div>
+            <div class="map"><iframe title="O'zbekiston OpenStreetMap xaritasi" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=55.8%2C36.9%2C73.4%2C45.7&amp;layer=mapnik"></iframe></div>
+          </section>
+          <aside class="rail">
+            <section class="panel"><h3>Eng yuqori talab</h3><div class="empty">Forecast yaratilgach zonalar<br>talab bo'yicha saralanadi</div></section>
+            <section class="panel"><h3>Zona tafsiloti</h3><div class="detail-line">Xaritada geozona tanlang</div><div class="detail-line">Ob-havo: —</div><div class="detail-line">Talab xavfi: —</div></section>
+          </aside>
+        </div>
+        <div class="lower">
+          <section class="panel chart"><div class="chart-head"><div><h2>Kunlik talab prognozi</h2><p class="sub">Barcha faol zonalar yig'indisi · m³</p></div><button class="button secondary" disabled>14 kun⌄</button></div><div class="chart-placeholder">Forecast yaratilgach kunlik qator ko'rinadi</div></section>
+          <section class="panel tools"><h3>Ma'lumot va ob-havo</h3><p>Open-Meteo sync hamda tarixiy gaz iste'moli importi backend API orqali bajariladi.</p><div class="tools-row"><button class="button secondary" disabled>☼ &nbsp; Ob-havoni yangilash</button></div><form id="import-form"><p>CSV/XLSX preview</p><input class="file" id="file" type="file" accept=".csv,.xlsx,.xlsm"><select id="kind" style="width:100%;margin-top:10px;padding:8px;border:1px solid var(--line)"><option value="actual">Real kuzatuv</option><option value="demo">Demo ma'lumot</option></select><div class="tools-row"><button class="button" type="submit">⇧ &nbsp; Fayl tanlash</button></div><div class="status" id="file-status"></div></form></section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script>
+    document.getElementById("today").textContent = new Intl.DateTimeFormat("uz-UZ", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
+    document.getElementById("import-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      const file = document.getElementById("file").files[0];
+      const type = document.getElementById("kind").value === "demo" ? "demo" : "real";
+      document.getElementById("file-status").textContent = file ? `${file.name} tanlandi (${type}). Import backend bilan ishga tushganda qayta tekshiriladi.` : "Avval CSV yoki XLSX fayl tanlang.";
+    });
+    document.querySelectorAll(".side .nav").forEach(button => button.addEventListener("click", () => {
+      document.querySelectorAll(".side .nav").forEach(item => item.classList.remove("active"));
+      button.classList.add("active");
+    }));
+  </script>
+</body>
+</html>

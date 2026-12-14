@@ -1,0 +1,1 @@
+"""AI Gas Forecast backend application."""
