@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from app.schemas.forecasting import ForecastCreate
 from app.services.forecasting.ml import build_feature_frame, chronological_split
-from app.services.forecasting.predict import _make_future_row
+from app.services.forecasting.predict import _make_future_row, weather_only_demand_index
 
 
 def test_lag_and_rolling_features_use_only_prior_observations() -> None:
@@ -90,3 +90,30 @@ def test_forecast_api_only_accepts_supported_horizons() -> None:
     assert ForecastCreate(horizon_days=14).horizon_days == 14
     with pytest.raises(ValidationError):
         ForecastCreate(horizon_days=9)
+
+
+def test_weather_only_fallback_is_relative_not_cubic_metre_volume() -> None:
+    cold_weather = type(
+        "Weather",
+        (),
+        {
+            "temperature_mean_c": -2.0,
+            "precipitation_mean_mm": 5.0,
+            "relative_humidity_mean_pct": 80.0,
+        },
+    )()
+    mild_weather = type(
+        "Weather",
+        (),
+        {
+            "temperature_mean_c": 18.0,
+            "precipitation_mean_mm": 0.0,
+            "relative_humidity_mean_pct": 50.0,
+        },
+    )()
+
+    cold_index = weather_only_demand_index(cold_weather)
+    mild_index = weather_only_demand_index(mild_weather)
+
+    assert cold_index > mild_index
+    assert 50.0 <= mild_index <= 200.0

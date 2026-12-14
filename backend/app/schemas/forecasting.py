@@ -74,6 +74,7 @@ class ForecastRunRead(BaseModel):
     horizon_days: int
     status: str
     generated_at: datetime | None
+    input_snapshot: dict[str, Any] = Field(default_factory=dict)
     forecasts: list[ZoneForecastRead]
     error_message: str | None
 

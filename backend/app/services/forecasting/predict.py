@@ -25,6 +25,31 @@ def _zone_key(zone_id: UUID) -> float:
     return float(zone_id.int % 1_000_000) / 1_000_000
 
 
+def weather_only_demand_index(weather: Any | None) -> float:
+    """Return a transparent relative weather-demand index, not estimated m3 volume."""
+    if weather is None:
+        return 100.0
+    temperature = (
+        float(weather.temperature_mean_c)
+        if weather.temperature_mean_c is not None
+        else 18.0
+    )
+    precipitation = (
+        float(weather.precipitation_mean_mm)
+        if weather.precipitation_mean_mm is not None
+        else 0.0
+    )
+    humidity = (
+        float(weather.relative_humidity_mean_pct)
+        if weather.relative_humidity_mean_pct is not None
+        else 50.0
+    )
+    hdd = max(18.0 - temperature, 0.0)
+    index = 100.0 + (hdd * 3.0) + (max(precipitation, 0.0) * 1.5)
+    index += max(50.0 - humidity, 0.0) * 0.05
+    return round(max(50.0, min(index, 200.0)), 3)
+
+
 def _make_future_row(
     zone_id: UUID,
     target_date: date,
@@ -111,13 +136,7 @@ def generate_forecasts(forecast_run_id: UUID, horizon_days: int, requested_by: U
                     )
                 ).all()
             }
-            if global_model is None and not zone_models:
-                raise ValueError("No active trained model is available")
-
             history_frame = _load_training_rows(session, None)
-            if history_frame.empty:
-                raise ValueError("No actual gas consumption history is available")
-
             future_start = datetime.now(UTC).date() + timedelta(days=1)
             future_end = future_start + timedelta(days=horizon_days - 1)
             forecast_weather = session.scalars(
@@ -134,6 +153,54 @@ def generate_forecasts(forecast_run_id: UUID, horizon_days: int, requested_by: U
                 weather_by_key.setdefault(
                     (weather_row.zone_id, weather_row.target_date), weather_row
                 )
+
+            if history_frame.empty:
+                fallback_rows: list[ZoneForecast] = []
+                weather_keys_available = len(weather_by_key)
+                for zone in zones:
+                    for day_offset in range(horizon_days):
+                        target_date = future_start + timedelta(days=day_offset)
+                        weather_row = weather_by_key.get((zone.id, target_date))
+                        index = weather_only_demand_index(weather_row)
+                        demand_change = index - 100.0
+                        fallback_rows.append(
+                            ZoneForecast(
+                                forecast_run_id=forecast_run_id,
+                                zone_id=zone.id,
+                                target_date=target_date,
+                                predicted_m3=index,
+                                lower_m3=None,
+                                upper_m3=None,
+                                demand_change_pct=demand_change,
+                                risk_level="unknown",
+                                risk_basis="estimated_demand_only",
+                                supply_capacity_m3=None,
+                                planned_supply_m3=None,
+                                estimated_shortfall_m3=None,
+                            )
+                        )
+
+                if not fallback_rows:
+                    raise ValueError("No zones are available for a weather-only estimate")
+                session.add_all(fallback_rows)
+                run.status = "partial"
+                run.generated_at = datetime.now(UTC)
+                run.input_snapshot = {
+                    "method": "weather_only_relative_index",
+                    "units": "relative_index",
+                    "baseline_index": 100,
+                    "real_gas_volume_available": False,
+                    "weather_points_with_forecast": weather_keys_available,
+                    "risk_note": (
+                        "Estimated only; no actual gas consumption history is available. "
+                        "Values are relative demand indices, not cubic metres."
+                    ),
+                }
+                session.commit()
+                return
+
+            if global_model is None and not zone_models:
+                raise ValueError("No active trained model is available")
 
             stats = session.scalars(
                 select(ZoneStatistics)

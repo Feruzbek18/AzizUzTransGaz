@@ -63,6 +63,9 @@ district zone and its weather sample points; it does not require the user to upl
 GeoJSON. Boundary catalog availability requires an internet connection. Real gas-demand forecasts
 still require historical actual consumption records for model training; weather data alone is not
 gas-consumption history.
+When no actual history exists, the forecast service can return a clearly labeled weather-only
+relative-demand index (baseline 100), not cubic metres. This fallback is not a real gas-volume
+forecast and is replaced by the trained model after at least 31 usable actual-consumption rows.
 
 ## Validation
 

@@ -29,6 +29,7 @@ def _read_run(session: SessionDep, run: ForecastRun) -> ForecastRunRead:
         horizon_days=run.horizon_days,
         status=run.status,
         generated_at=run.generated_at,
+        input_snapshot=run.input_snapshot,
         forecasts=[ZoneForecastRead.model_validate(item) for item in forecasts],
         error_message=run.error_message,
     )

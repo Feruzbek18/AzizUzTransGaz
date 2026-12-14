@@ -232,26 +232,37 @@ export default function Home() {
             operation.kind === "weather" &&
             operation.actualRows !== undefined
           ) {
-            if (operation.actualRows < 31 || !operation.zoneId) {
-              setNotice(
-                `Ob-havo yangilandi. Haqiqiy bashorat uchun tanlangan tumanda kamida 31 kunlik actual gaz sarfi kerak (hozir: ${operation.actualRows} qator).`,
+            if (operation.actualRows >= 31 && operation.zoneId) {
+              const training = await apiPost<{ run_id: string; status: string }>(
+                "/api/v1/models/train",
+                accessToken,
+                { zone_id: operation.zoneId },
               );
-              setActiveOperation(null);
+              setActiveOperation({
+                kind: "training",
+                runId: training.run_id,
+                zoneId: operation.zoneId,
+                forecastAfterTraining: true,
+              });
+              setOperationStatus(training.status);
+              setNotice("Ob-havo tayyor. Tanlangan tuman uchun model o'qitilmoqda.");
               return;
             }
-            const training = await apiPost<{ run_id: string; status: string }>(
-              "/api/v1/models/train",
+            const weatherForecast = await apiPost<{ run_id: string; status: string }>(
+              "/api/v1/forecasts",
               accessToken,
-              { zone_id: operation.zoneId },
+              { horizon_days: 14 },
             );
             setActiveOperation({
-              kind: "training",
-              runId: training.run_id,
+              kind: "forecast",
+              runId: weatherForecast.run_id,
               zoneId: operation.zoneId,
-              forecastAfterTraining: true,
+              actualRows: operation.actualRows,
             });
-            setOperationStatus(training.status);
-            setNotice("Ob-havo tayyor. Tanlangan tuman uchun model o'qitilmoqda.");
+            setOperationStatus(weatherForecast.status);
+            setNotice(
+              "Ob-havo tayyor. Haqiqiy gaz sarfi yo‘q: taxminiy ob-havo indeksi hisoblanmoqda.",
+            );
             return;
           }
           if (
@@ -325,6 +336,9 @@ export default function Home() {
     .filter((zone) => zone.forecast_14d_m3 !== null)
     .sort((a, b) => (b.forecast_14d_m3 ?? 0) - (a.forecast_14d_m3 ?? 0))
     .slice(0, 6);
+  const weatherEstimate =
+    forecast?.input_snapshot?.method === "weather_only_relative_index";
+  const forecastUnit = weatherEstimate ? "indeks" : "m³";
 
   async function selectArea() {
     if (!token || !isAdmin || !selectedRegion || !selectedDistrict || activeOperation) return;
@@ -555,13 +569,13 @@ export default function Home() {
 
           <div className="kpi-grid">
             <div className="kpi"><div className="kpi-label">Oxirgi kun iste'moli</div><div className="kpi-value">{formatGas(summary?.total_actual_m3)}<span className="kpi-unit">m³</span></div><div className="kpi-note">Har zona bo'yicha oxirgi real qiymat</div></div>
-            <div className="kpi"><div className="kpi-label">Ertangi forecast</div><div className="kpi-value">{formatGas(summary?.tomorrow_total_m3)}<span className="kpi-unit">m³</span></div><div className="kpi-note">Faol zonalar yig'indisi</div></div>
-            <div className="kpi"><div className="kpi-label">7 kunlik talab</div><div className="kpi-value">{formatGas(summary?.forecast_7d_total_m3)}<span className="kpi-unit">m³</span></div><div className="kpi-note">Kunlik prognozlar yig'indisi</div></div>
-            <div className="kpi"><div className="kpi-label">14 kunlik talab</div><div className="kpi-value">{formatGas(summary?.forecast_14d_total_m3)}<span className="kpi-unit">m³</span></div><div className="kpi-note">Model test MAE: {formatGas(summary?.model_accuracy_mae, 1)} m³</div></div>
+            <div className="kpi"><div className="kpi-label">{weatherEstimate ? "Ertangi ob-havo indeksi" : "Ertangi forecast"}</div><div className="kpi-value">{formatGas(summary?.tomorrow_total_m3)}<span className="kpi-unit">{forecastUnit}</span></div><div className="kpi-note">{weatherEstimate ? "Nisbiy taxmin; gaz hajmi emas" : "Faol zonalar yig'indisi"}</div></div>
+            <div className="kpi"><div className="kpi-label">{weatherEstimate ? "7 kunlik ob-havo indeksi" : "7 kunlik talab"}</div><div className="kpi-value">{formatGas(summary?.forecast_7d_total_m3)}<span className="kpi-unit">{forecastUnit}</span></div><div className="kpi-note">{weatherEstimate ? "Yuqori indeks — kuchliroq ob-havo ta'siri" : "Kunlik prognozlar yig'indisi"}</div></div>
+            <div className="kpi"><div className="kpi-label">{weatherEstimate ? "14 kunlik ob-havo indeksi" : "14 kunlik talab"}</div><div className="kpi-value">{formatGas(summary?.forecast_14d_total_m3)}<span className="kpi-unit">{forecastUnit}</span></div><div className="kpi-note">{weatherEstimate ? "Haqiqiy gaz modeli va m³ ma'lumoti yo'q" : `Model test MAE: ${formatGas(summary?.model_accuracy_mae, 1)} m³`}</div></div>
           </div>
 
           {summary?.data_status === "no_actual_data" && (
-            <div className="warning-strip"><AlertTriangle size={15} />Hozircha real ma'lumot mavjud emas. Fayl import qiling; tizim demo raqamlarni real sifatida ko'rsatmaydi.</div>
+            <div className="warning-strip"><AlertTriangle size={15} />{weatherEstimate ? "Haqiqiy gaz sarfi yo‘q. Ko‘rsatilayotgan qiymatlar ob-havo asosidagi nisbiy taxminiy indeksdir, gaz hajmi (m³) emas." : "Hozircha real gaz sarfi mavjud emas. Fayl import qiling; tizim taxminiy ob-havo indeksini real m³ sifatida ko‘rsatmaydi."}</div>
           )}
 
           <div className="work-grid">
@@ -580,7 +594,7 @@ export default function Home() {
             <aside className="zone-rail">
               <section className="rail-panel">
                 <h3 className="rail-title">Eng yuqori talab</h3>
-                {rankedZones.length ? <div className="zone-list">{rankedZones.map((zone) => <ZoneRow key={zone.zone_id} zone={zone} onSelect={setSelectedZoneId} />)}</div> : <div className="status-line">Forecast mavjud emas</div>}
+                {rankedZones.length ? <div className="zone-list">{rankedZones.map((zone) => <ZoneRow key={zone.zone_id} zone={zone} onSelect={setSelectedZoneId} unit={forecastUnit} />)}</div> : <div className="status-line">Forecast mavjud emas</div>}
               </section>
               <section className="rail-panel">
                 <h3 className="rail-title">Tanlangan zona <MapPinned size={15} /></h3>
@@ -588,9 +602,9 @@ export default function Home() {
                   <div className="eyebrow">{selectedZone.code}</div>
                   <div className="section-title" style={{ marginTop: 4 }}>{selectedZone.name}</div>
                   <div className="status-line"><Thermometer size={14} />Harorat: {selectedZone.temperature_mean_c === null ? "—" : `${formatGas(selectedZone.temperature_mean_c, 1)} °C`}</div>
-                  <div className="status-line"><Activity size={14} />Ertangi talab: {formatGas(selectedZone.tomorrow_forecast_m3)} m³</div>
+                  <div className="status-line"><Activity size={14} />Ertangi {weatherEstimate ? "ob-havo indeksi" : "talab"}: {formatGas(selectedZone.tomorrow_forecast_m3)} {forecastUnit}</div>
                   <div className="status-line"><AlertTriangle size={14} />Xavf: {riskLabel(selectedZone.risk_level)}{selectedZone.risk_basis === "estimated_demand_only" ? " · taxmin" : ""}</div>
-                  <div className="status-line">14 kun: {formatGas(selectedZone.forecast_14d_m3)} m³</div>
+                  <div className="status-line">14 kun: {formatGas(selectedZone.forecast_14d_m3)} {forecastUnit}</div>
                 </> : <div className="status-line">Xaritada zona tanlang</div>}
               </section>
             </aside>
@@ -599,7 +613,7 @@ export default function Home() {
           <div className="lower-grid">
             <section className="chart-panel">
               <div className="chart-header">
-                <div><h2 className="chart-title">Kunlik talab prognozi</h2><p className="chart-note">Barcha faol zonalar yig'indisi · m³</p></div>
+                <div><h2 className="chart-title">{weatherEstimate ? "Kunlik ob-havo talabi indeksi" : "Kunlik talab prognozi"}</h2><p className="chart-note">{weatherEstimate ? "Barcha faol zonalar · nisbiy indeks, gaz hajmi emas" : "Barcha faol zonalar yig'indisi · m³"}</p></div>
                 <div className="mode-switch" aria-label="Forecast davri">
                   <button className={horizon === 7 ? "active" : ""} onClick={() => setHorizon(7)}>7 kun</button>
                   <button className={horizon === 14 ? "active" : ""} onClick={() => setHorizon(14)}>14 kun</button>
@@ -610,7 +624,7 @@ export default function Home() {
                   <CartesianGrid stroke="#e8eeea" vertical={false} />
                   <XAxis dataKey="date" tickFormatter={(value: string) => value.slice(5)} tick={{ fill: "#687571", fontSize: 10 }} axisLine={false} tickLine={false} />
                   <YAxis width={55} tickFormatter={(value: number) => formatGas(value)} tick={{ fill: "#687571", fontSize: 10 }} axisLine={false} tickLine={false} />
-                  <Tooltip formatter={(value) => [`${formatGas(Number(value))} m³`, "Talab"]} labelFormatter={(label) => `Sana: ${label}`} />
+                  <Tooltip formatter={(value) => [`${formatGas(Number(value))} ${forecastUnit}`, weatherEstimate ? "Ob-havo indeksi" : "Talab"]} labelFormatter={(label) => `Sana: ${label}`} />
                   <Line type="monotone" dataKey="demand" stroke="#23634f" strokeWidth={2.5} dot={{ r: 3, fill: "#23634f" }} activeDot={{ r: 5 }} />
                 </LineChart>
               </ResponsiveContainer> : <div className="chart-empty">Forecast yaratilgach kunlik qator ko'rinadi</div>}
@@ -686,7 +700,7 @@ export default function Home() {
               <div className="status-line"><span>Geozona sample nuqtalari</span><span style={{ marginLeft: "auto" }}>{summary?.zones.length ? "faol" : "kutilmoqda"}</span></div>
               <div className="status-line"><span>Ma'lumot holati</span><span style={{ marginLeft: "auto" }}>{summary?.data_status === "available" ? "real kuzatuv" : "ma'lumot kutilmoqda"}</span></div>
               {isAdmin ? <button className="primary-button" style={{ width: "100%", marginTop: 13 }} onClick={syncWeather} disabled={busy || !!activeOperation}><RefreshCw size={14} />Ob-havoni yangilash</button> : <p>Ob-havo sinxronizatsiyasi administrator huquqini talab qiladi.</p>}
-              {summary?.data_status === "no_actual_data" && <p>Demo yoki real ma'lumot tanlovi import vaqtida belgilanadi.</p>}
+              {summary?.data_status === "no_actual_data" && <p>{weatherEstimate ? "Ob-havo indeksi taxminiydir, real gaz sarfi import qilinmagani uchun m³ ko'rsatilmaydi." : "Gaz sarfi import qilinmagani uchun real bashorat hali o'rnatilmagan."}</p>}
             </section>}
           </div>
         </div>
@@ -702,12 +716,20 @@ function riskLabel(risk: string): string {
   return "Ma'lumot yetarli emas";
 }
 
-function ZoneRow({ zone, onSelect }: { zone: DashboardZone; onSelect: (id: string) => void }) {
+function ZoneRow({
+  zone,
+  onSelect,
+  unit,
+}: {
+  zone: DashboardZone;
+  onSelect: (id: string) => void;
+  unit: string;
+}) {
   return (
     <button className="zone-row" onClick={() => onSelect(zone.zone_id)} style={{ width: "100%", border: 0, background: "transparent", textAlign: "left" }}>
       <i className={`zone-status ${zone.risk_level}`} />
       <span><span className="zone-name">{zone.name}</span><span className="zone-meta">{zone.code} · {riskLabel(zone.risk_level)}</span></span>
-      <span className="zone-value">{formatGas(zone.forecast_14d_m3)}<span className="zone-meta"> m³</span></span>
+      <span className="zone-value">{formatGas(zone.forecast_14d_m3)}<span className="zone-meta"> {unit}</span></span>
     </button>
   );
 }

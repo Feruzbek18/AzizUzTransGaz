@@ -24,6 +24,9 @@ consumption; weather alone cannot provide gas-consumption labels.
 Background operation status is polled from the API, and completed imports/jobs refresh the displayed
 data. Model training and forecasts require sufficient actual consumption history and configured
 zones; errors from the API are shown instead of filling the dashboard with demo values.
+If actual gas consumption has not been imported, the dashboard displays a weather-only relative
+demand index instead of fabricated cubic metres. The index is explicitly labeled and is not a
+real gas-volume forecast.
 
 ## Dependency-free preview
 

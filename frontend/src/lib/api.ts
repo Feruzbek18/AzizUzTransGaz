@@ -106,6 +106,7 @@ export type ForecastRun = {
   horizon_days: number;
   status: string;
   generated_at: string | null;
+  input_snapshot: Record<string, unknown>;
   forecasts: ForecastRow[];
   error_message: string | null;
 };
